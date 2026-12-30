@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f4ecd9">
+<meta name="color-scheme" content="light">
+<title>等高線帖 — 地図の山を読む</title>
+<meta name="description" content="等高線だけを頼りに、標高・傾斜・下り方向を読む地理の稽古帖。地形6種の解放、10問稽古、今日の山、印集めと位6段階。">
+<style>
+:root{
+  --paper:#f4ecd9; --paper2:#efe3c8; --surface:#fffaf0; --ink:#2b2118; --muted:#6d5c48;
+  --contour:#a9744f; --indigo:#24506b; --summit:#b33a2b; --moss:#5c7351; --line:#d8c9a8;
+  --radius:14px; --shadow:0 1px 2px rgba(80,58,30,.14),0 10px 28px rgba(80,58,30,.12);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);
+  font-family:"Hiragino Kaku Gothic ProN","Yu Gothic UI","Noto Sans JP",system-ui,sans-serif;line-height:1.65}
+.wrap{max-width:1080px;margin:0 auto;padding:20px 16px 96px}
+a{color:var(--indigo)}
+:focus-visible{outline:3px solid var(--indigo);outline-offset:2px;border-radius:6px}
+.skip{position:absolute;left:-9999px;top:0;background:var(--surface);padding:14px 18px;min-height:48px;z-index:5}
+.skip:focus{left:8px;top:8px}
+header.top{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 24px;margin:8px 0 18px}
+h1{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;font-size:clamp(2rem,6vw,3.2rem);
+  margin:0;letter-spacing:.08em;line-height:1.15}
+h1 .en{display:block;font-size:.78rem;letter-spacing:.34em;color:var(--contour);font-family:inherit;margin-top:6px}
+.lede{max-width:34em;color:var(--muted);margin:0}
+.rankbox{margin-left:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:var(--shadow);padding:12px 18px;min-width:210px}
+.rankbox .rank{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:1.35rem}
+.rankbox .sub{color:var(--muted);font-size:.88rem;font-variant-numeric:tabular-nums}
+.bar{height:8px;background:var(--paper2);border-radius:99px;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:var(--moss);border-radius:99px;transition:width .35s ease}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start}
+@media(max-width:860px){.layout{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px}
+.card h2{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:1.25rem;margin:0 0 10px;letter-spacing:.06em}
+.mapframe{position:relative;border:2px solid var(--ink);border-radius:8px;overflow:hidden;background:#e9e0c6}
+canvas#map{display:block;width:100%;height:auto;touch-action:manipulation;cursor:crosshair}
+.mapnote{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--muted);font-size:.86rem;margin-top:10px;font-variant-numeric:tabular-nums}
+.readout{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+.readout div{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.readout .k{font-size:.78rem;color:var(--muted)}
+.readout .v{font-size:1.3rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.3}
+@media(max-width:520px){.readout{grid-template-columns:1fr 1fr 1fr;gap:6px}.readout .v{font-size:1.05rem}}
+.terrains{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px}
+button{font:inherit;min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--surface);
+  color:var(--ink);padding:10px 16px;cursor:pointer}
+button:hover{border-color:var(--contour)}
+button[aria-pressed="true"]{background:var(--indigo);color:#fff;border-color:var(--indigo)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--summit);border-color:var(--summit);color:#fff;font-weight:700}
+button.ghost{background:transparent}
+.seg{display:inline-flex;gap:6px;flex-wrap:wrap}
+.seg button{min-height:48px;padding:8px 14px}
+.choices{display:grid;gap:10px;margin-top:12px}
+.choices button{text-align:left;font-size:1.02rem;display:flex;gap:12px;align-items:center}
+.choices .key{flex:none;width:30px;height:30px;border:1px solid var(--line);border-radius:8px;
+  display:grid;place-items:center;font-variant-numeric:tabular-nums;background:var(--paper)}
+.choices button.right{background:#e6efdd;border-color:var(--moss)}
+.choices button.wrong{background:#f7e3de;border-color:var(--summit)}
+.feedback{min-height:3.2em;margin-top:12px;padding:12px 14px;border-radius:10px;background:var(--paper);
+  border:1px dashed var(--contour);font-variant-numeric:tabular-nums}
+.qmeta{color:var(--muted);font-size:.9rem;font-variant-numeric:tabular-nums}
+.stamps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stamp{border:1.5px dashed var(--line);border-radius:10px;padding:12px 8px;text-align:center;color:var(--muted)}
+.stamp.got{border:1.5px solid var(--summit);color:var(--summit);transform:rotate(-2deg)}
+.stamp .glyph{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:1.7rem;line-height:1.2}
+.stamp .nm{font-size:.82rem}
+.stack{display:grid;gap:18px}
+ul.how{margin:0;padding-left:1.2em;color:var(--muted)}
+ul.how li{margin:4px 0}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+.toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%) translateY(16px);opacity:0;pointer-events:none;
+  background:var(--ink);color:#fff;padding:12px 20px;border-radius:99px;transition:opacity .25s ease,transform .25s ease;z-index:9;max-width:92vw;text-align:center}
+.toast.show{opacity:1;transform:translateX(-50%)}
+footer{margin-top:28px;color:var(--muted);font-size:.88rem;display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center}
+footer a{display:inline-flex;align-items:center;min-height:48px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">本文へ</a>
+<div class="wrap">
+<header class="top">
+  <div>
+    <h1>等高線帖<span class="en">TOUKOU-CHO — READING CONTOURS</span></h1>
+    <p class="lede">色も影もない、線だけの地図。等高線の間隔と曲がりから、山の高さ・傾斜・水の流れる向きを読み解く帖です。</p>
+  </div>
+  <div class="rankbox" aria-label="位と記録">
+    <div class="rank" id="rankName">見習い測量士</div>
+    <div class="sub" id="rankSub">正解 0 ・ 自己ベスト — ・ 連続 0日</div>
+    <div class="bar" aria-hidden="true"><i id="rankBar" style="width:0%"></i></div>
+  </div>
+</header>
+
+<main id="main" class="layout">
+  <section class="card" aria-labelledby="mapTitle">
+    <h2 id="mapTitle">地形図</h2>
+    <div class="terrains" id="terrains" role="group" aria-label="地形を選ぶ"></div>
+    <div class="mapframe">
+      <canvas id="map" width="900" height="650" tabindex="0"
+        aria-label="等高線の地形図。クリックかタップ、または矢印キーで探針を動かすと標高と傾斜が読めます"></canvas>
+    </div>
+    <div class="mapnote">
+      <span id="scaleNote">等高線の間隔 50m ・ 太線は250mごと</span>
+      <span>図の横幅 = 4km</span>
+      <span>▲ 最高点</span>
+    </div>
+    <div class="readout" aria-live="polite">
+      <div><div class="k">探針の標高</div><div class="v" id="roElev">—</div></div>
+      <div><div class="k">傾斜</div><div class="v" id="roSlope">—</div></div>
+      <div><div class="k">水の流れる向き</div><div class="v" id="roAspect">—</div></div>
+    </div>
+    <div class="row">
+      <span class="qmeta">等高線の間隔</span>
+      <span class="seg" id="intervalSeg" role="group" aria-label="等高線の間隔">
+        <button type="button" data-interval="25">25m</button>
+        <button type="button" data-interval="50" aria-pressed="true">50m</button>
+        <button type="button" data-interval="100">100m</button>
+      </span>
+      <button type="button" class="ghost" id="summitBtn">最高点へ探針</button>
+    </div>
+  </section>
+
+  <div class="stack">
+    <section class="card" aria-labelledby="quizTitle">
+      <h2 id="quizTitle">読み解き稽古</h2>
+      <p class="qmeta" id="quizMeta">10問。地形は問ごとに替わります。正解を重ねると新しい地形が開きます。</p>
+      <p id="quizQ" style="font-size:1.08rem;margin:8px 0 0">はじめると、図に印が置かれます。</p>
+      <div class="choices" id="choices"></div>
+      <div class="feedback" id="feedback" aria-live="polite">等高線が密なところほど急で、輪の内側ほど高い——それだけを頼りに読んでください。</div>
+      <div class="row">
+        <button type="button" class="primary" id="quizBtn">稽古をはじめる</button>
+        <button type="button" id="todayBtn">今日の山（1問）</button>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="stampTitle">
+      <h2 id="stampTitle">地形の印</h2>
+      <p class="qmeta">その地形の問題に3問正解すると印が押されます。</p>
+      <div class="stamps" id="stamps"></div>
+    </section>
+
+    <section class="card" aria-labelledby="howTitle">
+      <h2 id="howTitle">読み方</h2>
+      <ul class="how">
+        <li>等高線の<strong>間隔が狭い</strong>ほど急斜面、広いほど緩やか。</li>
+        <li>輪の<strong>内側が山頂</strong>。ただし盆地は内側が窪みで、線に短い刻みが付きます。</li>
+        <li>谷では等高線が<strong>上流側へV字</strong>に曲がり、尾根では下流側へ張り出します。</li>
+        <li>水は等高線と直角に、高い方から低い方へ流れます。</li>
+        <li>探針は矢印キーでも動きます（Shiftで大きく）。稽古の答えは数字キー1〜4。</li>
+      </ul>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <a href="https://studysaltmuse.github.io/">← Museの工房</a>
+  <span>地形は数式で作った架空の山です。標高・傾斜はその数式の値です。</span>
+  <button type="button" class="ghost" id="resetBtn">記録を消す</button>
+</footer>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+"use strict";
+/* ===== 地形: 標高関数 h(x,y) x,y in [0,1], 戻りはメートル ===== */
+function gauss(x,y,cx,cy,sx,sy){const dx=(x-cx)/sx,dy=(y-cy)/sy;return Math.exp(-(dx*dx+dy*dy));}
+const TERRAINS=[
+ {id:"ippon",name:"一峰",glyph:"峰",need:0,
+  h:(x,y)=>120+880*gauss(x,y,.46,.44,.30,.34)+90*gauss(x,y,.82,.78,.22,.20)},
+ {id:"souhou",name:"双峰",glyph:"双",need:0,
+  h:(x,y)=>100+760*gauss(x,y,.30,.42,.24,.30)+640*gauss(x,y,.72,.55,.26,.30)+120*gauss(x,y,.52,.48,.30,.34)},
+ {id:"one",name:"尾根と谷",glyph:"尾",need:8,
+  h:(x,y)=>{const ridge=Math.exp(-Math.pow((y-(.25+.5*x))/.13,2));
+            const spur=Math.exp(-Math.pow((x-(.75-.45*y))/.10,2));
+            return 90+620*ridge*(0.55+0.45*x)+300*spur+140*gauss(x,y,.15,.85,.25,.22);}},
+ {id:"bonchi",name:"盆地",glyph:"盆",need:18,
+  h:(x,y)=>{const r=Math.hypot(x-.5,y-.5);
+            const rim=780*Math.exp(-Math.pow((r-.34)/.10,2));
+            return 160+rim+120*gauss(x,y,.85,.15,.3,.3)-60*gauss(x,y,.5,.5,.2,.2);}},
+ {id:"shima",name:"島",glyph:"島",need:30,
+  h:(x,y)=>-160+980*gauss(x,y,.42,.46,.30,.24)+520*gauss(x,y,.74,.62,.16,.14)+240*gauss(x,y,.18,.72,.13,.11)},
+ {id:"dankyu",name:"段丘の高原",glyph:"段",need:45,
+  h:(x,y)=>{const base=gauss(x,y,.5,.48,.42,.40);
+            const stepped=Math.floor(base*6)/6+0.06*Math.tanh(((base*6)%1-.5)*6);
+            return 80+820*Math.min(1,stepped)+60*gauss(x,y,.88,.88,.2,.2);}},
+];
+const MAP_W_M=4000; /* 図の横幅 4km */
+function terrainById(id){return TERRAINS.find(t=>t.id===id)||TERRAINS[0];}
+function elev(t,x,y){return t.h(Math.min(1,Math.max(0,x)),Math.min(1,Math.max(0,y)));}
+function gradient(t,x,y){const e=.004;
+  return {gx:(elev(t,x+e,y)-elev(t,x-e,y))/(2*e), gy:(elev(t,x,y+e)-elev(t,x,y-e))/(2*e)};}
+/* 傾斜 % : 水平距離に対する高さの比。x方向は4000m、y方向は4000*650/900 m */
+const MAP_H_M=MAP_W_M*650/900;
+function slopePct(t,x,y){const g=gradient(t,x,y);
+  return Math.hypot(g.gx/MAP_W_M,g.gy/MAP_H_M)*100;}
+const DIRS8=["北","北東","東","南東","南","南西","西","北西"];
+function downhillDir(t,x,y){const g=gradient(t,x,y);
+  if(Math.hypot(g.gx,g.gy)<1e-6)return "—";
+  /* 下りベクトル (-gx,-gy)。画面上=北。角度を8方位へ */
+  const ang=Math.atan2(-(-g.gy),-g.gx); /* 北を0、時計回り */
+  let idx=Math.round(((Math.PI/2-ang)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)/(Math.PI/4))%8;
+  return DIRS8[idx];}
+function summitOf(t){let best={x:.5,y:.5,h:-1e9};
+  for(let i=0;i<=80;i++)for(let j=0;j<=58;j++){const x=i/80,y=j/58,h=elev(t,x,y);
+    if(h>best.h)best={x,y,h};}
+  return best;}
+
+/* ===== 保存 ===== */
+const KEY="toukou-cho-v1";
+const RANKS=[[0,"見習い測量士"],[10,"地図読み"],[25,"等高線の案内人"],[45,"尾根歩き"],[70,"山の測量士"],[100,"等高線帖の主"]];
+function freshState(){return {correct:0,answered:0,best:null,perTerrain:{},stamps:{},
+  lastToday:"",todayStreak:0,terrain:"ippon",interval:50};}
+function isObj(v){return v&&typeof v==="object"&&!Array.isArray(v);}
+function sanitize(raw){
+  const s=freshState(); if(!isObj(raw))return s;
+  const num=(v,max)=>Number.isFinite(v)?Math.max(0,Math.min(max,Math.floor(v))):0;
+  s.correct=num(raw.correct,100000); s.answered=Math.max(s.correct,num(raw.answered,100000));
+  s.best=Number.isFinite(raw.best)?Math.max(0,Math.min(10,Math.floor(raw.best))):null;
+  s.todayStreak=num(raw.todayStreak,10000);
+  if(typeof raw.lastToday==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(raw.lastToday))s.lastToday=raw.lastToday;
+  if(isObj(raw.perTerrain))for(const t of TERRAINS)s.perTerrain[t.id]=num(raw.perTerrain[t.id],100000);
+  if(isObj(raw.stamps))for(const t of TERRAINS)if(raw.stamps[t.id]===true)s.stamps[t.id]=true;
+  if(TERRAINS.some(t=>t.id===raw.terrain))s.terrain=raw.terrain;
+  if([25,50,100].includes(raw.interval))s.interval=raw.interval;
+  return s;
+}
+let state=freshState();
+try{state=sanitize(JSON.parse(localStorage.getItem(KEY)||"null"));}catch(e){state=freshState();}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state));return true;}
+  catch(e){toast("保存できませんでした（容量不足かもしれません）");return false;}}
+function unlocked(t){return state.correct>=t.need;}
+function rankOf(c){let r=RANKS[0],next=null;
+  for(let i=0;i<RANKS.length;i++){if(c>=RANKS[i][0])r=RANKS[i];else{next=RANKS[i];break;}}
+  return {name:r[1],from:r[0],next};}
+
+/* ===== 描画 ===== */
+const canvas=document.getElementById("map"),ctx=canvas.getContext("2d");
+const W=canvas.width,H=canvas.height;
+let current=terrainById(state.terrain);
+if(!unlocked(current))current=TERRAINS[0];
+let probe={x:.46,y:.44};
+let marks=[]; /* {x,y,label} */
+const TINTS=["#cfe0d8","#e7e4bd","#efe0b4","#e9d29a","#dfbd83","#d3a76f","#c28f5c","#ad7750","#96644a","#7d5340"];
+function tintFor(h){if(h<0)return "#b9d2dc";const i=Math.min(TINTS.length-1,Math.floor(h/110));return TINTS[i];}
+function drawMap(){
+  const GX=90,GY=65,cw=W/GX,ch=H/GY,hs=[];
+  for(let j=0;j<=GY;j++){hs.push([]);for(let i=0;i<=GX;i++)hs[j].push(elev(current,i/GX,j/GY));}
+  for(let j=0;j<GY;j++)for(let i=0;i<GX;i++){
+    ctx.fillStyle=tintFor((hs[j][i]+hs[j+1][i+1])/2);
+    ctx.fillRect(i*cw,j*ch,cw+1,ch+1);
+  }
+  /* 等高線: marching squares */
+  const interval=state.interval;
+  let hmin=1e9,hmax=-1e9;
+  hs.flat().forEach(v=>{hmin=Math.min(hmin,v);hmax=Math.max(hmax,v);});
+  const start=Math.ceil(Math.max(0,hmin)/interval)*interval;
+  for(let level=start;level<=hmax;level+=interval){
+    const major=level%(interval*5)===0;
+    ctx.strokeStyle=major?"rgba(122,78,44,.95)":"rgba(169,116,79,.75)";
+    ctx.lineWidth=major?2.2:1.1;
+    ctx.beginPath();
+    for(let j=0;j<GY;j++)for(let i=0;i<GX;i++){
+      const a=hs[j][i],b=hs[j][i+1],c=hs[j+1][i+1],d=hs[j+1][i];
+      const pts=[];
+      const lerp=(v1,v2)=>{const t=(level-v1)/(v2-v1);return Math.min(1,Math.max(0,t));};
+      if((a<level)!==(b<level))pts.push([(i+lerp(a,b))*cw,j*ch]);
+      if((b<level)!==(c<level))pts.push([(i+1)*cw,(j+lerp(b,c))*ch]);
+      if((d<level)!==(c<level))pts.push([(i+lerp(d,c))*cw,(j+1)*ch]);
+      if((a<level)!==(d<level))pts.push([i*cw,(j+lerp(a,d))*ch]);
+      if(pts.length===2){ctx.moveTo(pts[0][0],pts[0][1]);ctx.lineTo(pts[1][0],pts[1][1]);}
+      else if(pts.length===4){
+        ctx.moveTo(pts[0][0],pts[0][1]);ctx.lineTo(pts[1][0],pts[1][1]);
+        ctx.moveTo(pts[2][0],pts[2][1]);ctx.lineTo(pts[3][0],pts[3][1]);
+      }
+    }
+    ctx.stroke();
+  }
+  /* 海岸線 */
+  if(hmin<0){ctx.strokeStyle="#24506b";ctx.lineWidth=2;ctx.beginPath();
+    for(let j=0;j<GY;j++)for(let i=0;i<GX;i++){
+      const a=hs[j][i],b=hs[j][i+1],c=hs[j+1][i+1],d=hs[j+1][i],pts=[];
+      const lerp=(v1,v2)=>Math.min(1,Math.max(0,(0-v1)/(v2-v1)));
+      if((a<0)!==(b<0))pts.push([(i+lerp(a,b))*cw,j*ch]);
+      if((b<0)!==(c<0))pts.push([(i+1)*cw,(j+lerp(b,c))*ch]);
+      if((d<0)!==(c<0))pts.push([(i+lerp(d,c))*cw,(j+1)*ch]);
+      if((a<0)!==(d<0))pts.push([i*cw,(j+lerp(a,d))*ch]);
+      if(pts.length>=2){ctx.moveTo(pts[0][0],pts[0][1]);ctx.lineTo(pts[1][0],pts[1][1]);}
+    }ctx.stroke();}
+  /* 方位 */
+  ctx.fillStyle="#2b2118";ctx.font="700 20px serif";ctx.textAlign="center";
+  ctx.fillText("N",W-34,34);
+  ctx.beginPath();ctx.moveTo(W-34,44);ctx.lineTo(W-42,72);ctx.lineTo(W-26,72);ctx.closePath();ctx.fill();
+  /* 最高点 */
+  const s=summitOf(current);
+  ctx.fillStyle="#b33a2b";ctx.font="20px sans-serif";
+  ctx.fillText("▲",s.x*W,s.y*H-8);
+  ctx.font="700 17px sans-serif";ctx.fillText(Math.round(s.h)+"m",s.x*W,s.y*H-30);
+  /* 印 */
+  marks.forEach(m=>{
+    ctx.beginPath();ctx.arc(m.x*W,m.y*H,17,0,Math.PI*2);
+    ctx.fillStyle="#fffaf0";ctx.fill();ctx.lineWidth=2.5;ctx.strokeStyle="#24506b";ctx.stroke();
+    ctx.fillStyle="#24506b";ctx.font="700 19px sans-serif";ctx.fillText(m.label,m.x*W,m.y*H+7);
+  });
+  /* 探針 */
+  ctx.strokeStyle="#b33a2b";ctx.lineWidth=2.5;
+  ctx.beginPath();ctx.arc(probe.x*W,probe.y*H,10,0,Math.PI*2);ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(probe.x*W-16,probe.y*H);ctx.lineTo(probe.x*W-5,probe.y*H);
+  ctx.moveTo(probe.x*W+5,probe.y*H);ctx.lineTo(probe.x*W+16,probe.y*H);
+  ctx.moveTo(probe.x*W,probe.y*H-16);ctx.lineTo(probe.x*W,probe.y*H-5);
+  ctx.moveTo(probe.x*W,probe.y*H+5);ctx.lineTo(probe.x*W,probe.y*H+16);
+  ctx.stroke();
+  updateReadout();
+}
+function updateReadout(){
+  const h=elev(current,probe.x,probe.y);
+  document.getElementById("roElev").textContent=h<0?("海面下 "+Math.round(-h)+"m"):Math.round(h)+" m";
+  document.getElementById("roSlope").textContent=slopePct(current,probe.x,probe.y).toFixed(0)+" %";
+  document.getElementById("roAspect").textContent=h<0?"—":downhillDir(current,probe.x,probe.y)+"へ";
+}
+function setProbe(x,y){probe={x:Math.min(.99,Math.max(.01,x)),y:Math.min(.99,Math.max(.01,y))};drawMap();}
+canvas.addEventListener("pointerdown",e=>{
+  const r=canvas.getBoundingClientRect();
+  setProbe((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height);
+});
+canvas.addEventListener("keydown",e=>{
+  const step=e.shiftKey?.08:.02;let used=true;
+  if(e.key==="ArrowLeft")setProbe(probe.x-step,probe.y);
+  else if(e.key==="ArrowRight")setProbe(probe.x+step,probe.y);
+  else if(e.key==="ArrowUp")setProbe(probe.x,probe.y-step);
+  else if(e.key==="ArrowDown")setProbe(probe.x,probe.y+step);
+  else used=false;
+  if(used)e.preventDefault();
+});
+document.getElementById("summitBtn").addEventListener("click",()=>{
+  const s=summitOf(current);setProbe(s.x,s.y);toast(current.name+"の最高点は約"+Math.round(s.h)+"m");
+});
+
+/* ===== UI部品 ===== */
+let toastTimer=0;
+function toast(msg){const el=document.getElementById("toast");el.textContent=msg;el.classList.add("show");
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2600);}
+function renderTerrains(){
+  const box=document.getElementById("terrains");box.innerHTML="";
+  TERRAINS.forEach(t=>{
+    const b=document.createElement("button");b.type="button";
+    const open=unlocked(t);
+    b.textContent=open?t.name:(t.name+"（正解"+t.need+"で開く）");
+    b.disabled=!open;
+    b.setAttribute("aria-pressed",String(current.id===t.id));
+    b.addEventListener("click",()=>{current=t;state.terrain=t.id;marks=[];save();renderTerrains();drawMap();});
+    box.appendChild(b);
+  });
+  document.querySelectorAll("#intervalSeg button").forEach(b=>{
+    b.setAttribute("aria-pressed",String(Number(b.dataset.interval)===state.interval));
+  });
+  document.getElementById("scaleNote").textContent=
+    "等高線の間隔 "+state.interval+"m ・ 太線は"+(state.interval*5)+"mごと";
+}
+document.querySelectorAll("#intervalSeg button").forEach(b=>{
+  b.addEventListener("click",()=>{state.interval=Number(b.dataset.interval);save();renderTerrains();drawMap();});
+});
+function renderRank(){
+  const r=rankOf(state.correct);
+  document.getElementById("rankName").textContent=r.name;
+  document.getElementById("rankSub").textContent=
+    "正解 "+state.correct+" ・ 自己ベスト "+(state.best===null?"—":state.best+"/10")+" ・ 今日の山 連続 "+state.todayStreak+"日";
+  const pct=r.next?Math.round((state.correct-r.from)/(r.next[0]-r.from)*100):100;
+  document.getElementById("rankBar").style.width=pct+"%";
+}
+function renderStamps(){
+  const box=document.getElementById("stamps");box.innerHTML="";
+  TERRAINS.forEach(t=>{
+    const d=document.createElement("div");
+    d.className="stamp"+(state.stamps[t.id]?" got":"");
+    const n=state.perTerrain[t.id]||0;
+    d.innerHTML='<div class="glyph"></div><div class="nm"></div>';
+    d.querySelector(".glyph").textContent=t.glyph;
+    d.querySelector(".nm").textContent=t.name+(state.stamps[t.id]?" ・ 印あり":" ・ 正解"+Math.min(3,n)+"/3");
+    box.appendChild(d);
+  });
+}
+function renderAll(){renderTerrains();renderRank();renderStamps();drawMap();}
+
+/* ===== 稽古 ===== */
+function mulberry(seed){let a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;
+  let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;
+  return((t^t>>>14)>>>0)/4294967296;};}
+function todayKey(d){const p=n=>String(n).padStart(2,"0");
+  return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate());}
+const Q_TYPES=["highest","lowest","steepest","band","downhill"];
+let quiz=null; /* {mode,total,idx,score,rng,currentQ,answered} */
+function pickPoints(rng,t,n,minDist){
+  for(let attempt=0;attempt<200;attempt++){
+    const pts=[];
+    while(pts.length<n){
+      const p={x:.08+rng()*.84,y:.08+rng()*.84};
+      if(elev(t,p.x,p.y)<20)continue;
+      if(pts.every(q=>Math.hypot(q.x-p.x,q.y-p.y)>=minDist))pts.push(p);
+      if(pts.length<n&&attempt>150)break;
+    }
+    if(pts.length===n)return pts;
+  }
+  return null;
+}
+function makeQuestion(rng,forceType){
+  const open=TERRAINS.filter(unlocked);
+  const t=open[Math.floor(rng()*open.length)];
+  const type=forceType||Q_TYPES[Math.floor(rng()*Q_TYPES.length)];
+  const labels=["A","B","C"];
+  if(type==="highest"||type==="lowest"||type==="steepest"){
+    for(let attempt=0;attempt<60;attempt++){
+      const pts=pickPoints(rng,t,3,.30);if(!pts)break;
+      const vals=pts.map(p=>type==="steepest"?slopePct(t,p.x,p.y):elev(t,p.x,p.y));
+      const sorted=[...vals].sort((a,b)=>b-a);
+      const margin=type==="steepest"?6:60;
+      const gap=type==="lowest"?sorted[1]-sorted[2]:sorted[0]-sorted[1];
+      if(gap<margin)continue;
+      const ans=type==="lowest"?vals.indexOf(Math.min(...vals)):vals.indexOf(Math.max(...vals));
+      const qtext=type==="highest"?"印A・B・Cのうち、いちばん標高が高いのはどれですか。"
+        :type==="lowest"?"印A・B・Cのうち、いちばん標高が低いのはどれですか。"
+        :"印A・B・Cのうち、斜面がいちばん急なのはどれですか。";
+      const unit=type==="steepest"?"%":"m";
+      const explain=labels.map((L,i)=>L+" "+Math.round(vals[i])+unit).join(" ・ ");
+      return {terrain:t,marks:pts.map((p,i)=>({...p,label:labels[i]})),
+        q:qtext,choices:labels.map(L=>"印"+L),answer:ans,
+        explain:"実際の値は "+explain+" でした。"};
+    }
+  }
+  if(type==="band"){
+    for(let attempt=0;attempt<60;attempt++){
+      const pts=pickPoints(rng,t,1,0);if(!pts)break;
+      const p=pts[0],h=elev(t,p.x,p.y);
+      const band=Math.floor(h/200)*200;
+      if(band<0||band>800)continue;
+      const opts=[band-200,band,band+200,band+400].filter(v=>v>=0&&v<=1000);
+      if(opts.length<4)continue;
+      const shuffled=opts.map(v=>[rng(),v]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
+      return {terrain:t,marks:[{...p,label:"A"}],
+        q:"印Aの標高は、どの範囲にありますか。（太線は"+(state.interval*5)+"mごと）",
+        choices:shuffled.map(v=>v+"〜"+(v+200)+"m"),
+        answer:shuffled.indexOf(band),
+        explain:"印Aは約"+Math.round(h)+"m。太線を数えると範囲が絞れます。"};
+    }
+  }
+  /* downhill */
+  for(let attempt=0;attempt<80;attempt++){
+    const pts=pickPoints(rng,t,1,0);if(!pts)break;
+    const p=pts[0];
+    if(slopePct(t,p.x,p.y)<10)continue;
+    const dir=downhillDir(t,p.x,p.y);
+    const idx=DIRS8.indexOf(dir);
+    const opts=[dir,DIRS8[(idx+2)%8],DIRS8[(idx+4)%8],DIRS8[(idx+6)%8]];
+    const shuffled=opts.map(v=>[rng(),v]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
+    return {terrain:t,marks:[{...p,label:"A"}],
+      q:"印Aに水をこぼすと、どちらへ流れますか。",
+      choices:shuffled.map(v=>v+"へ"),
+      answer:shuffled.indexOf(dir),
+      explain:"水は等高線と直角に下ります。印A（約"+Math.round(elev(t,p.x,p.y))+"m）からは"+dir+"へ流れます。"};
+  }
+  return makeQuestion(rng,"highest");
+}
+function showQuestion(){
+  const q=quiz.currentQ;
+  current=q.terrain;marks=q.marks;
+  renderTerrains();drawMap();
+  document.getElementById("quizMeta").textContent=
+    (quiz.mode==="today"?"今日の山 ・ ":"第"+(quiz.idx+1)+"問 / "+quiz.total+" ・ ")+
+    "地形「"+q.terrain.name+"」"+(quiz.mode==="session"?" ・ 正解 "+quiz.score:"");
+  document.getElementById("quizQ").textContent=q.q;
+  document.getElementById("feedback").textContent="図の等高線を読んで、答えを選んでください。";
+  const box=document.getElementById("choices");box.innerHTML="";
+  q.choices.forEach((c,i)=>{
+    const b=document.createElement("button");b.type="button";
+    b.innerHTML='<span class="key"></span><span></span>';
+    b.querySelector(".key").textContent=String(i+1);
+    b.querySelectorAll("span")[1].textContent=c;
+    b.addEventListener("click",()=>answer(i));
+    box.appendChild(b);
+  });
+  document.getElementById("quizBtn").textContent=quiz.mode==="session"?"稽古をやめる":"稽古をはじめる";
+}
+function nextQuestion(){
+  quiz.idx++;
+  if(quiz.idx>=quiz.total){finishQuiz();return;}
+  quiz.currentQ=makeQuestion(quiz.rng);quiz.answered=false;showQuestion();
+}
+function answer(i){
+  if(!quiz||quiz.answered)return;
+  quiz.answered=true;
+  const q=quiz.currentQ,right=i===q.answer;
+  const before=TERRAINS.filter(unlocked).map(t=>t.id);
+  state.answered++;
+  if(right){
+    state.correct++;quiz.score++;
+    state.perTerrain[q.terrain.id]=(state.perTerrain[q.terrain.id]||0)+1;
+    if(state.perTerrain[q.terrain.id]>=3&&!state.stamps[q.terrain.id]){
+      state.stamps[q.terrain.id]=true;toast("「"+q.terrain.name+"」の印が押されました");
+    }
+  }
+  if(quiz.mode==="today"){
+    const today=todayKey(new Date());
+    if(state.lastToday!==today){
+      const y=new Date();y.setDate(y.getDate()-1);
+      state.todayStreak=state.lastToday===todayKey(y)?state.todayStreak+1:1;
+      state.lastToday=today;
+    }
+  }
+  save();
+  const opened=TERRAINS.filter(t=>unlocked(t)&&!before.includes(t.id));
+  document.querySelectorAll("#choices button").forEach((b,j)=>{
+    b.disabled=true;
+    if(j===q.answer)b.classList.add("right");
+    if(j===i&&!right)b.classList.add("wrong");
+  });
+  document.getElementById("feedback").textContent=
+    (right?"正解です。":"惜しい。正解は「"+q.choices[q.answer]+"」でした。")+q.explain+
+    (opened.length?" 新しい地形「"+opened.map(t=>t.name).join("・")+"」が開きました。":"");
+  renderRank();renderStamps();renderTerrains();
+  const btn=document.getElementById("quizBtn");
+  btn.textContent=quiz.idx+1>=quiz.total?"結果を見る":"次の問題へ";
+  btn.focus();
+}
+function finishQuiz(){
+  const wasToday=quiz.mode==="today";
+  if(!wasToday&&(state.best===null||quiz.score>state.best)){state.best=quiz.score;save();}
+  document.getElementById("quizMeta").textContent=wasToday?"今日の山は終わりです。":"稽古の結果";
+  document.getElementById("quizQ").textContent=wasToday
+    ?"また明日、新しい山が置かれます。"
+    :quiz.total+"問中 "+quiz.score+"問正解"+(quiz.score>=8?"。よく読めています。":quiz.score>=5?"。太線の標高を数えると安定します。":"。探針で標高を確かめながら、輪の内側と間隔を見直してみてください。");
+  document.getElementById("choices").innerHTML="";
+  marks=[];drawMap();renderRank();
+  document.getElementById("quizBtn").textContent="もう一度稽古する";
+  quiz=null;
+}
+document.getElementById("quizBtn").addEventListener("click",()=>{
+  if(quiz&&!quiz.answered&&quiz.mode==="session"){ /* やめる */
+    quiz=null;marks=[];drawMap();
+    document.getElementById("quizQ").textContent="稽古をやめました。";
+    document.getElementById("choices").innerHTML="";
+    document.getElementById("quizBtn").textContent="稽古をはじめる";
+    return;
+  }
+  if(quiz&&quiz.answered){nextQuestion();return;}
+  quiz={mode:"session",total:10,idx:0,score:0,rng:Math.random,answered:false};
+  quiz.currentQ=makeQuestion(quiz.rng);showQuestion();
+});
+document.getElementById("todayBtn").addEventListener("click",()=>{
+  const today=todayKey(new Date());
+  if(state.lastToday===today){toast("今日の山はもう読みました。連続"+state.todayStreak+"日です");return;}
+  let seed=0;for(const ch of today)seed=(seed*31+ch.charCodeAt(0))>>>0;
+  quiz={mode:"today",total:1,idx:0,score:0,rng:mulberry(seed),answered:false};
+  quiz.currentQ=makeQuestion(quiz.rng);showQuestion();
+});
+document.addEventListener("keydown",e=>{
+  if(!quiz||quiz.answered)return;
+  const n=Number(e.key);
+  if(n>=1&&n<=quiz.currentQ.choices.length)answer(n-1);
+});
+let resetArmed=false,resetTimer=0;
+document.getElementById("resetBtn").addEventListener("click",e=>{
+  if(!resetArmed){resetArmed=true;e.currentTarget.textContent="本当に消す（もう一度押す）";
+    resetTimer=setTimeout(()=>{resetArmed=false;
+      document.getElementById("resetBtn").textContent="記録を消す";},4000);return;}
+  clearTimeout(resetTimer);resetArmed=false;
+  state=freshState();current=TERRAINS[0];marks=[];quiz=null;save();
+  e.currentTarget.textContent="記録を消す";
+  document.getElementById("quizQ").textContent="はじめると、図に印が置かれます。";
+  document.getElementById("choices").innerHTML="";
+  renderAll();toast("記録を消しました");
+});
+renderAll();
+</script>
+<script src="https://studysaltmuse.github.io/rating.js" defer></script>
+</body>
+</html>

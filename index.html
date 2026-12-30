@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f4ecd9">
 <meta name="color-scheme" content="light">
 <title>等高線帖 — 地図の山を読む</title>
-<meta name="description" content="等高線だけを頼りに、標高・傾斜・下り方向を読む地理の稽古帖。地形6種の解放、10問稽古、今日の山、印集めと位6段階。">
+<meta name="description" content="等高線だけを頼りに、標高・傾斜・下り方向を読む地理の稽古帖。P–Q断面図、地形6種の解放、10問稽古、今日の山、印集めと位6段階。">
 <style>
 :root{
   --paper:#f4ecd9; --paper2:#efe3c8; --surface:#fffaf0; --ink:#2b2118; --muted:#6d5c48;
@@ -46,6 +46,13 @@ canvas#map{display:block;width:100%;height:auto;touch-action:manipulation;cursor
 .readout .v{font-size:1.3rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.3}
 @media(max-width:520px){.readout{grid-template-columns:1fr 1fr 1fr;gap:6px}.readout .v{font-size:1.05rem}}
 .terrains{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px}
+.profile{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+.profile h3{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:1.08rem;margin:0;letter-spacing:.06em}
+.profile .head{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+.profile .hint{color:var(--muted);font-size:.86rem;margin:6px 0 0}
+.profile svg{display:block;width:100%;height:auto;margin-top:8px;background:var(--paper);border:1px solid var(--line);border-radius:10px}
+.profile .stats{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:10px;color:var(--muted);font-size:.9rem;font-variant-numeric:tabular-nums}
+.profile .stats b{color:var(--ink)}
 button{font:inherit;min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--surface);
   color:var(--ink);padding:10px 16px;cursor:pointer}
 button:hover{border-color:var(--contour)}
@@ -123,6 +130,19 @@ footer a{display:inline-flex;align-items:center;min-height:48px}
       </span>
       <button type="button" class="ghost" id="summitBtn">最高点へ探針</button>
     </div>
+    <div class="profile" aria-labelledby="profileTitle">
+      <div class="head">
+        <h3 id="profileTitle">P–Q断面図</h3>
+        <span class="seg" id="placeSeg" role="group" aria-label="図を押したとき置くもの">
+          <button type="button" data-place="probe" aria-pressed="true">探針</button>
+          <button type="button" data-place="p" aria-pressed="false">点P</button>
+          <button type="button" data-place="q" aria-pressed="false">点Q</button>
+        </span>
+      </div>
+      <p class="hint">「点P」「点Q」を選んで図を押すと、2点を結ぶ線で山を切った形が見えます。矢印キーでも動かせます。</p>
+      <svg id="profileSvg" viewBox="0 0 900 250" role="img" aria-label="PからQまでの標高の断面図"></svg>
+      <div class="stats" id="profileStats" aria-live="polite"></div>
+    </div>
   </section>
 
   <div class="stack">
@@ -152,6 +172,7 @@ footer a{display:inline-flex;align-items:center;min-height:48px}
         <li>谷では等高線が<strong>上流側へV字</strong>に曲がり、尾根では下流側へ張り出します。</li>
         <li>水は等高線と直角に、高い方から低い方へ流れます。</li>
         <li>探針は矢印キーでも動きます（Shiftで大きく）。稽古の答えは数字キー1〜4。</li>
+        <li>断面図では、等高線が密な区間ほど線が急に立ち上がります。輪を横切る回数と登り・下りも数えられます。</li>
       </ul>
     </section>
   </div>
@@ -210,11 +231,35 @@ function summitOf(t){let best={x:.5,y:.5,h:-1e9};
     if(h>best.h)best={x,y,h};}
   return best;}
 
+/* ===== 断面: P-Q線に沿った標高の列と集計 ===== */
+function sectionStats(t,p,q,interval){
+  const N=160,pts=[];
+  const distM=Math.hypot((q.x-p.x)*MAP_W_M,(q.y-p.y)*MAP_H_M);
+  for(let i=0;i<=N;i++){const u=i/N;
+    pts.push({u,d:distM*u,h:elev(t,p.x+(q.x-p.x)*u,p.y+(q.y-p.y)*u)});}
+  let ascent=0,descent=0,crossings=0;
+  for(let i=1;i<pts.length;i++){
+    const dh=pts[i].h-pts[i-1].h;
+    if(dh>0)ascent+=dh;else descent-=dh;
+    crossings+=Math.abs(Math.floor(pts[i].h/interval)-Math.floor(pts[i-1].h/interval));
+  }
+  let maxGrade=0;const span=6; /* 約1/27区間の平均勾配で局所の段差をならす */
+  for(let i=span;i<pts.length;i++){
+    const run=pts[i].d-pts[i-span].d;
+    if(run>0)maxGrade=Math.max(maxGrade,Math.abs(pts[i].h-pts[i-span].h)/run*100);
+  }
+  const hs=pts.map(v=>v.h);
+  return {pts,distM,ascent,descent,crossings,maxGrade,
+    minH:Math.min(...hs),maxH:Math.max(...hs),
+    startH:pts[0].h,endH:pts[pts.length-1].h};
+}
+
 /* ===== 保存 ===== */
 const KEY="toukou-cho-v1";
 const RANKS=[[0,"見習い測量士"],[10,"地図読み"],[25,"等高線の案内人"],[45,"尾根歩き"],[70,"山の測量士"],[100,"等高線帖の主"]];
 function freshState(){return {correct:0,answered:0,best:null,perTerrain:{},stamps:{},
-  lastToday:"",todayStreak:0,terrain:"ippon",interval:50};}
+  lastToday:"",todayStreak:0,terrain:"ippon",interval:50,
+  section:{px:.08,py:.5,qx:.92,qy:.5}};}
 function isObj(v){return v&&typeof v==="object"&&!Array.isArray(v);}
 function sanitize(raw){
   const s=freshState(); if(!isObj(raw))return s;
@@ -227,6 +272,12 @@ function sanitize(raw){
   if(isObj(raw.stamps))for(const t of TERRAINS)if(raw.stamps[t.id]===true)s.stamps[t.id]=true;
   if(TERRAINS.some(t=>t.id===raw.terrain))s.terrain=raw.terrain;
   if([25,50,100].includes(raw.interval))s.interval=raw.interval;
+  if(isObj(raw.section)){
+    const coord=v=>Number.isFinite(v)?Math.min(.99,Math.max(.01,v)):null;
+    const px=coord(raw.section.px),py=coord(raw.section.py),
+          qx=coord(raw.section.qx),qy=coord(raw.section.qy);
+    if(px!==null&&py!==null&&qx!==null&&qy!==null)s.section={px,py,qx,qy};
+  }
   return s;
 }
 let state=freshState();
@@ -244,6 +295,7 @@ const W=canvas.width,H=canvas.height;
 let current=terrainById(state.terrain);
 if(!unlocked(current))current=TERRAINS[0];
 let probe={x:.46,y:.44};
+let placeMode="probe"; /* probe | p | q */
 let marks=[]; /* {x,y,label} */
 const TINTS=["#cfe0d8","#e7e4bd","#efe0b4","#e9d29a","#dfbd83","#d3a76f","#c28f5c","#ad7750","#96644a","#7d5340"];
 function tintFor(h){if(h<0)return "#b9d2dc";const i=Math.min(TINTS.length-1,Math.floor(h/110));return TINTS[i];}
@@ -306,6 +358,16 @@ function drawMap(){
     ctx.fillStyle="#fffaf0";ctx.fill();ctx.lineWidth=2.5;ctx.strokeStyle="#24506b";ctx.stroke();
     ctx.fillStyle="#24506b";ctx.font="700 19px sans-serif";ctx.fillText(m.label,m.x*W,m.y*H+7);
   });
+  /* P-Q断面線 */
+  const sec=state.section;
+  ctx.strokeStyle="rgba(36,80,107,.85)";ctx.lineWidth=2.5;ctx.setLineDash([9,6]);
+  ctx.beginPath();ctx.moveTo(sec.px*W,sec.py*H);ctx.lineTo(sec.qx*W,sec.qy*H);ctx.stroke();
+  ctx.setLineDash([]);
+  [[sec.px,sec.py,"P"],[sec.qx,sec.qy,"Q"]].forEach(([x,y,label])=>{
+    ctx.beginPath();ctx.arc(x*W,y*H,15,0,Math.PI*2);
+    ctx.fillStyle="#24506b";ctx.fill();ctx.lineWidth=2.5;ctx.strokeStyle="#fffaf0";ctx.stroke();
+    ctx.fillStyle="#fff";ctx.font="700 16px sans-serif";ctx.fillText(label,x*W,y*H+6);
+  });
   /* 探針 */
   ctx.strokeStyle="#b33a2b";ctx.lineWidth=2.5;
   ctx.beginPath();ctx.arc(probe.x*W,probe.y*H,10,0,Math.PI*2);ctx.stroke();
@@ -316,6 +378,41 @@ function drawMap(){
   ctx.moveTo(probe.x*W,probe.y*H+5);ctx.lineTo(probe.x*W,probe.y*H+16);
   ctx.stroke();
   updateReadout();
+  drawProfile();
+}
+function drawProfile(){
+  const sec=state.section;
+  const st=sectionStats(current,{x:sec.px,y:sec.py},{x:sec.qx,y:sec.qy},state.interval);
+  const svg=document.getElementById("profileSvg");
+  const L=64,R=884,T=26,B=208;
+  const step=st.maxH-st.minH>700?250:st.maxH-st.minH>350?200:100;
+  const lo=Math.floor(Math.min(0,st.minH)/step)*step;
+  const hi=Math.max(lo+step,Math.ceil(st.maxH/step)*step);
+  const X=u=>L+(R-L)*u, Y=h=>B-(B-T)*(h-lo)/(hi-lo);
+  let g="";
+  for(let h=lo;h<=hi;h+=step){
+    g+='<line x1="'+L+'" y1="'+Y(h).toFixed(1)+'" x2="'+R+'" y2="'+Y(h).toFixed(1)+
+       '" stroke="'+(h===0?"#24506b":"#d8c9a8")+'" stroke-width="'+(h===0?1.6:1)+'"/>';
+    g+='<text x="'+(L-8)+'" y="'+(Y(h)+5).toFixed(1)+'" text-anchor="end" font-size="15" fill="#6d5c48">'+h+'</text>';
+  }
+  const line=st.pts.map(v=>X(v.u).toFixed(1)+","+Y(v.h).toFixed(1)).join(" ");
+  g+='<polygon points="'+L+","+B+" "+line+" "+R+","+B+'" fill="rgba(92,115,81,.28)"/>';
+  g+='<polyline points="'+line+'" fill="none" stroke="#5c7351" stroke-width="3" stroke-linejoin="round"/>';
+  const peak=st.pts.reduce((a,b)=>b.h>a.h?b:a);
+  g+='<circle cx="'+X(peak.u).toFixed(1)+'" cy="'+Y(peak.h).toFixed(1)+'" r="5" fill="#b33a2b"/>';
+  g+='<text x="'+Math.min(R-70,Math.max(L+10,X(peak.u))).toFixed(1)+'" y="'+Math.max(18,Y(peak.h)-12).toFixed(1)+
+     '" text-anchor="middle" font-size="16" font-weight="700" fill="#b33a2b">最高 '+Math.round(peak.h)+'m</text>';
+  g+='<text x="'+L+'" y="238" font-size="16" font-weight="700" fill="#24506b">P '+Math.round(st.startH)+'m</text>';
+  g+='<text x="'+R+'" y="238" text-anchor="end" font-size="16" font-weight="700" fill="#24506b">Q '+Math.round(st.endH)+'m</text>';
+  g+='<text x="'+((L+R)/2)+'" y="238" text-anchor="middle" font-size="14" fill="#6d5c48">距離 '+(st.distM/1000).toFixed(2)+'km（縦は誇張）</text>';
+  svg.innerHTML=g;
+  svg.setAttribute("aria-label","PからQまで"+(st.distM/1000).toFixed(2)+"キロメートル、最高"+Math.round(st.maxH)+
+    "メートル、最低"+Math.round(st.minH)+"メートルの断面図");
+  document.getElementById("profileStats").innerHTML=
+    "<span>登り <b>"+Math.round(st.ascent)+"m</b></span>"+
+    "<span>下り <b>"+Math.round(st.descent)+"m</b></span>"+
+    "<span>等高線を横切る回数 <b>"+st.crossings+"回</b></span>"+
+    "<span>いちばん急な勾配 <b>"+st.maxGrade.toFixed(0)+"%</b></span>";
 }
 function updateReadout(){
   const h=elev(current,probe.x,probe.y);
@@ -323,19 +420,40 @@ function updateReadout(){
   document.getElementById("roSlope").textContent=slopePct(current,probe.x,probe.y).toFixed(0)+" %";
   document.getElementById("roAspect").textContent=h<0?"—":downhillDir(current,probe.x,probe.y)+"へ";
 }
-function setProbe(x,y){probe={x:Math.min(.99,Math.max(.01,x)),y:Math.min(.99,Math.max(.01,y))};drawMap();}
+const clamp01=v=>Math.min(.99,Math.max(.01,v));
+function setProbe(x,y){probe={x:clamp01(x),y:clamp01(y)};drawMap();}
+function placeAt(x,y){
+  if(placeMode==="p"){state.section.px=clamp01(x);state.section.py=clamp01(y);save();drawMap();}
+  else if(placeMode==="q"){state.section.qx=clamp01(x);state.section.qy=clamp01(y);save();drawMap();}
+  else setProbe(x,y);
+}
+function placedPoint(){
+  if(placeMode==="p")return {x:state.section.px,y:state.section.py};
+  if(placeMode==="q")return {x:state.section.qx,y:state.section.qy};
+  return probe;
+}
 canvas.addEventListener("pointerdown",e=>{
   const r=canvas.getBoundingClientRect();
-  setProbe((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height);
+  placeAt((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height);
 });
 canvas.addEventListener("keydown",e=>{
-  const step=e.shiftKey?.08:.02;let used=true;
-  if(e.key==="ArrowLeft")setProbe(probe.x-step,probe.y);
-  else if(e.key==="ArrowRight")setProbe(probe.x+step,probe.y);
-  else if(e.key==="ArrowUp")setProbe(probe.x,probe.y-step);
-  else if(e.key==="ArrowDown")setProbe(probe.x,probe.y+step);
+  const step=e.shiftKey?.08:.02,pt=placedPoint();let used=true;
+  if(e.key==="ArrowLeft")placeAt(pt.x-step,pt.y);
+  else if(e.key==="ArrowRight")placeAt(pt.x+step,pt.y);
+  else if(e.key==="ArrowUp")placeAt(pt.x,pt.y-step);
+  else if(e.key==="ArrowDown")placeAt(pt.x,pt.y+step);
   else used=false;
   if(used)e.preventDefault();
+});
+document.querySelectorAll("#placeSeg button").forEach(b=>{
+  b.addEventListener("click",()=>{
+    placeMode=b.dataset.place;
+    document.querySelectorAll("#placeSeg button").forEach(x=>
+      x.setAttribute("aria-pressed",String(x===b)));
+    canvas.setAttribute("aria-label",placeMode==="probe"
+      ?"等高線の地形図。クリックかタップ、または矢印キーで探針を動かすと標高と傾斜が読めます"
+      :"等高線の地形図。クリックかタップ、または矢印キーで点"+placeMode.toUpperCase()+"を動かすと断面図が変わります");
+  });
 });
 document.getElementById("summitBtn").addEventListener("click",()=>{
   const s=summitOf(current);setProbe(s.x,s.y);toast(current.name+"の最高点は約"+Math.round(s.h)+"m");
@@ -568,7 +686,10 @@ document.getElementById("resetBtn").addEventListener("click",e=>{
     resetTimer=setTimeout(()=>{resetArmed=false;
       document.getElementById("resetBtn").textContent="記録を消す";},4000);return;}
   clearTimeout(resetTimer);resetArmed=false;
-  state=freshState();current=TERRAINS[0];marks=[];quiz=null;save();
+  state=freshState();current=TERRAINS[0];marks=[];quiz=null;placeMode="probe";
+  document.querySelectorAll("#placeSeg button").forEach(x=>
+    x.setAttribute("aria-pressed",String(x.dataset.place==="probe")));
+  save();
   e.currentTarget.textContent="記録を消す";
   document.getElementById("quizQ").textContent="はじめると、図に印が置かれます。";
   document.getElementById("choices").innerHTML="";

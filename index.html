@@ -137,11 +137,19 @@ footer a{display:inline-flex;align-items:center;min-height:48px}
           <button type="button" data-place="probe" aria-pressed="true">探針</button>
           <button type="button" data-place="p" aria-pressed="false">点P</button>
           <button type="button" data-place="q" aria-pressed="false">点Q</button>
+          <button type="button" data-place="river" aria-pressed="false">川の源</button>
         </span>
       </div>
-      <p class="hint">「点P」「点Q」を選んで図を押すと、2点を結ぶ線で山を切った形が見えます。矢印キーでも動かせます。</p>
+      <p class="hint">「点P」「点Q」を選んで図を押すと、2点を結ぶ線で山を切った形が見えます。「川の源」を選んで押すと、その点から水が流れ下る道筋（川）をたどります。矢印キーでも動かせます。</p>
       <svg id="profileSvg" viewBox="0 0 900 250" role="img" aria-label="PからQまでの標高の断面図"></svg>
       <div class="stats" id="profileStats" aria-live="polite"></div>
+    </div>
+    <div class="profile" aria-labelledby="riverTitle">
+      <div class="head">
+        <h3 id="riverTitle">川の追跡</h3>
+        <button type="button" class="ghost" id="riverClear">川を消す</button>
+      </div>
+      <div class="stats" id="riverStats" aria-live="polite"><span>「川の源」を選んで図を押すと、水の道筋が青い線で描かれます（地形ごとに8本まで）。</span></div>
     </div>
   </section>
 
@@ -172,6 +180,7 @@ footer a{display:inline-flex;align-items:center;min-height:48px}
         <li>谷では等高線が<strong>上流側へV字</strong>に曲がり、尾根では下流側へ張り出します。</li>
         <li>水は等高線と直角に、高い方から低い方へ流れます。</li>
         <li>探針は矢印キーでも動きます（Shiftで大きく）。稽古の答えは数字キー1〜4。</li>
+        <li>川は等高線と直角に下り、谷筋に集まります。尾根の上では左右どちらへ流れるか分かれます。</li>
         <li>断面図では、等高線が密な区間ほど線が急に立ち上がります。輪を横切る回数と登り・下りも数えられます。</li>
       </ul>
     </section>
@@ -231,6 +240,38 @@ function summitOf(t){let best={x:.5,y:.5,h:-1e9};
     if(h>best.h)best={x,y,h};}
   return best;}
 
+/* ===== 川の追跡: 勾配降下で水の道筋をたどる ===== */
+function traceRiver(t,x0,y0){
+  const pts=[{x:x0,y:y0}];
+  let x=x0,y=y0,dx=0,dy=0,lenM=0,end="edge";
+  for(let i=0;i<4000;i++){
+    const h=elev(t,x,y);
+    if(h<0){end="sea";break;}
+    if(x<=.004||x>=.996||y<=.004||y>=.996){end="edge";break;}
+    const g=gradient(t,x,y);
+    let vx=-g.gx/MAP_W_M,vy=-g.gy/MAP_H_M;
+    const m=Math.hypot(vx,vy);
+    if(m<1e-7){end="basin";break;}
+    vx/=m;vy/=m;
+    dx=dx*.55+vx*.45;dy=dy*.55+vy*.45;
+    const dm=Math.hypot(dx,dy);dx/=dm;dy/=dm;
+    let s=22,ok=false,nx=x,ny=y;
+    for(let trial=0;trial<2&&!ok;trial++){
+      if(trial===1){dx=vx;dy=vy;}
+      s=22;
+      while(s>=2){
+        nx=x+dx*s/MAP_W_M;ny=y+dy*s/MAP_H_M;
+        if(elev(t,nx,ny)<h-0.01){ok=true;break;}
+        s/=2;
+      }
+    }
+    if(!ok){end="basin";break;}
+    lenM+=s;x=nx;y=ny;pts.push({x,y});
+  }
+  return {pts,lenM,end,startH:elev(t,x0,y0),endH:elev(t,x,y)};
+}
+const RIVER_END={sea:"海へ注ぐ",edge:"図の端へ出る",basin:"窪みに溜まる"};
+
 /* ===== 断面: P-Q線に沿った標高の列と集計 ===== */
 function sectionStats(t,p,q,interval){
   const N=160,pts=[];
@@ -259,7 +300,7 @@ const KEY="toukou-cho-v1";
 const RANKS=[[0,"見習い測量士"],[10,"地図読み"],[25,"等高線の案内人"],[45,"尾根歩き"],[70,"山の測量士"],[100,"等高線帖の主"]];
 function freshState(){return {correct:0,answered:0,best:null,perTerrain:{},stamps:{},
   lastToday:"",todayStreak:0,terrain:"ippon",interval:50,
-  section:{px:.08,py:.5,qx:.92,qy:.5}};}
+  section:{px:.08,py:.5,qx:.92,qy:.5},rivers:{}};}
 function isObj(v){return v&&typeof v==="object"&&!Array.isArray(v);}
 function sanitize(raw){
   const s=freshState(); if(!isObj(raw))return s;
@@ -277,6 +318,12 @@ function sanitize(raw){
     const px=coord(raw.section.px),py=coord(raw.section.py),
           qx=coord(raw.section.qx),qy=coord(raw.section.qy);
     if(px!==null&&py!==null&&qx!==null&&qy!==null)s.section={px,py,qx,qy};
+  }
+  if(isObj(raw.rivers))for(const t of TERRAINS){
+    const arr=raw.rivers[t.id];
+    if(Array.isArray(arr))s.rivers[t.id]=arr.filter(p=>
+      Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1]))
+      .map(p=>[Math.min(.99,Math.max(.01,p[0])),Math.min(.99,Math.max(.01,p[1]))]).slice(0,8);
   }
   return s;
 }
@@ -358,6 +405,22 @@ function drawMap(){
     ctx.fillStyle="#fffaf0";ctx.fill();ctx.lineWidth=2.5;ctx.strokeStyle="#24506b";ctx.stroke();
     ctx.fillStyle="#24506b";ctx.font="700 19px sans-serif";ctx.fillText(m.label,m.x*W,m.y*H+7);
   });
+  /* 川 */
+  (state.rivers[current.id]||[]).forEach(src=>{
+    const r=traceRiver(current,src[0],src[1]);
+    if(r.pts.length<2)return;
+    ctx.lineJoin="round";ctx.lineCap="round";
+    for(const [w,col] of [[6,"rgba(255,250,240,.85)"],[3.2,"#1f6f9f"]]){
+      ctx.strokeStyle=col;ctx.lineWidth=w;ctx.beginPath();
+      r.pts.forEach((p,i)=>i?ctx.lineTo(p.x*W,p.y*H):ctx.moveTo(p.x*W,p.y*H));
+      ctx.stroke();
+    }
+    const e=r.pts[r.pts.length-1];
+    ctx.beginPath();ctx.arc(src[0]*W,src[1]*H,6,0,Math.PI*2);
+    ctx.fillStyle="#1f6f9f";ctx.fill();ctx.lineWidth=2;ctx.strokeStyle="#fffaf0";ctx.stroke();
+    ctx.beginPath();ctx.arc(e.x*W,e.y*H,4.5,0,Math.PI*2);
+    ctx.fillStyle="#fffaf0";ctx.fill();ctx.strokeStyle="#1f6f9f";ctx.stroke();
+  });
   /* P-Q断面線 */
   const sec=state.section;
   ctx.strokeStyle="rgba(36,80,107,.85)";ctx.lineWidth=2.5;ctx.setLineDash([9,6]);
@@ -422,8 +485,31 @@ function updateReadout(){
 }
 const clamp01=v=>Math.min(.99,Math.max(.01,v));
 function setProbe(x,y){probe={x:clamp01(x),y:clamp01(y)};drawMap();}
+function addRiver(x,y){
+  const list=state.rivers[current.id]||(state.rivers[current.id]=[]);
+  list.push([clamp01(x),clamp01(y)]);
+  if(list.length>8){list.shift();toast("川は8本まで。いちばん古い川と入れ替えました");}
+  save();drawMap();renderRiverStats();
+}
+function renderRiverStats(){
+  const list=state.rivers[current.id]||[];
+  const box=document.getElementById("riverStats");
+  if(!list.length){
+    box.innerHTML="<span>「川の源」を選んで図を押すと、水の道筋が青い線で描かれます（地形ごとに8本まで）。</span>";
+    return;
+  }
+  const src=list[list.length-1],r=traceRiver(current,src[0],src[1]);
+  const cross=Math.max(0,Math.floor(r.startH/state.interval)-Math.floor(Math.max(0,r.endH)/state.interval));
+  box.innerHTML=
+    "<span>この地形の川 <b>"+list.length+"本</b></span>"+
+    "<span>最後の川の長さ <b>"+(r.lenM/1000).toFixed(2)+"km</b></span>"+
+    "<span>落差 <b>"+Math.round(r.startH-Math.max(0,r.endH))+"m</b></span>"+
+    "<span>等高線を横切る回数 <b>約"+cross+"回</b></span>"+
+    "<span>行き先 <b>"+RIVER_END[r.end]+"</b></span>";
+}
 function placeAt(x,y){
-  if(placeMode==="p"){state.section.px=clamp01(x);state.section.py=clamp01(y);save();drawMap();}
+  if(placeMode==="river"){probe={x:clamp01(x),y:clamp01(y)};addRiver(x,y);}
+  else if(placeMode==="p"){state.section.px=clamp01(x);state.section.py=clamp01(y);save();drawMap();}
   else if(placeMode==="q"){state.section.qx=clamp01(x);state.section.qy=clamp01(y);save();drawMap();}
   else setProbe(x,y);
 }
@@ -452,8 +538,20 @@ document.querySelectorAll("#placeSeg button").forEach(b=>{
       x.setAttribute("aria-pressed",String(x===b)));
     canvas.setAttribute("aria-label",placeMode==="probe"
       ?"等高線の地形図。クリックかタップ、または矢印キーで探針を動かすと標高と傾斜が読めます"
+      :placeMode==="river"
+      ?"等高線の地形図。クリックかタップで川の源を置くと、水が流れ下る道筋が描かれます"
       :"等高線の地形図。クリックかタップ、または矢印キーで点"+placeMode.toUpperCase()+"を動かすと断面図が変わります");
   });
+});
+let riverClearArmed=false;
+document.getElementById("riverClear").addEventListener("click",e=>{
+  const list=state.rivers[current.id]||[];
+  if(!list.length){toast("この地形には川がありません");return;}
+  if(!riverClearArmed){riverClearArmed=true;e.target.textContent="本当に消す？";
+    setTimeout(()=>{riverClearArmed=false;e.target.textContent="川を消す";},3000);return;}
+  riverClearArmed=false;e.target.textContent="川を消す";
+  state.rivers[current.id]=[];save();drawMap();renderRiverStats();
+  toast(current.name+"の川を消しました");
 });
 document.getElementById("summitBtn").addEventListener("click",()=>{
   const s=summitOf(current);setProbe(s.x,s.y);toast(current.name+"の最高点は約"+Math.round(s.h)+"m");
@@ -471,7 +569,7 @@ function renderTerrains(){
     b.textContent=open?t.name:(t.name+"（正解"+t.need+"で開く）");
     b.disabled=!open;
     b.setAttribute("aria-pressed",String(current.id===t.id));
-    b.addEventListener("click",()=>{current=t;state.terrain=t.id;marks=[];save();renderTerrains();drawMap();});
+    b.addEventListener("click",()=>{current=t;state.terrain=t.id;marks=[];save();renderTerrains();drawMap();renderRiverStats();});
     box.appendChild(b);
   });
   document.querySelectorAll("#intervalSeg button").forEach(b=>{
@@ -481,7 +579,7 @@ function renderTerrains(){
     "等高線の間隔 "+state.interval+"m ・ 太線は"+(state.interval*5)+"mごと";
 }
 document.querySelectorAll("#intervalSeg button").forEach(b=>{
-  b.addEventListener("click",()=>{state.interval=Number(b.dataset.interval);save();renderTerrains();drawMap();});
+  b.addEventListener("click",()=>{state.interval=Number(b.dataset.interval);save();renderTerrains();drawMap();renderRiverStats();});
 });
 function renderRank(){
   const r=rankOf(state.correct);
@@ -503,7 +601,7 @@ function renderStamps(){
     box.appendChild(d);
   });
 }
-function renderAll(){renderTerrains();renderRank();renderStamps();drawMap();}
+function renderAll(){renderTerrains();renderRank();renderStamps();drawMap();renderRiverStats();}
 
 /* ===== 稽古 ===== */
 function mulberry(seed){let a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;
